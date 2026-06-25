@@ -282,3 +282,302 @@ sudo update-axcf2152
 - Авторизуйтесь как администратор (**admin - обратитесь к администратору**).
 
 - Перезапустите службу **plcnext** (команда: **sudo /etc/init.d/plcnext restart**).
+
+## Копирование Lua-файлов проекта
+
+Необходимо через **FTP** интерфейс записать файлы конфигурации проекта на контроллер в каталог **/opt/main**.
+
+Для этого предлагается использовать программу [WinSCP](https://winscp.net/eng/index.php). Путь к программе:
+
+>L:\IT\WinSCP\WinSCP.exe
+
+Выбираем файлы проекта, которые необходимо записать на контроллер. Данные файлы находятся в следующем каталоге: **P:\PTUSA projects\projects\Название проекта**. Список файлов, описывающих проект:
+
+- __*main.plua*__ - описание управляющей программы;
+- __*main.wago.lua*__ - описание привязки устройств к модулям Wago;
+- __*main.devices.lua*__ - список всех устройств;
+- __*main.modbus_srv.lua*__ - описание взаимодействия с modbus-клиентами;
+- __*main.objects.lua*__ - описание объектов проекта;
+- __*main.profibus.lua*__ - описание profibus;
+- __*main.restrictions.lua*__ - описание ограничений;
+- __*main.rm_PACs.lua*__ - описание взаимодействия с удаленными PAC.
+
+Копируем данные файлы на контроллер. Также необходимо скопировать системные файлы из каталога **p:\PTUSA projects\system scripts**. Список системных файлов:
+
+- __*sys.devices.lua*__ - описание устройств;
+- __*sys.objects.lua*__ - описание объектов;
+- __*sys.rm_PACs.lua*__ - удаленная работа с другими *PAC*;
+- __*sys.wago.lua*__ - описание модулей ввода-вывода *Wago*;
+- __*tank.lua*__ - описание типового технологического *аппарата* **танк**;
+- __*mixer.lua*__ - описание типового технологического *агрегата* **узел перемешивания**;
+- __*master.lua*__ - описание типового технологического *аппарата* **мастер проекта**;
+- __*line.lua*__ - описание типового технологического *агрегата* **линия**;
+- __*cooler.lua*__ - описание типового технологического *агрегата* **узел охлаждения**;
+- __*boiler.lua*__ - описание типового технологического *агрегата* **узел нагрева**.
+
+## Включение суперпользователя
+
+Для включения пользователя **root** подключаемся по ssh (используя **Kitty**) и используем следующую команду:
+
+```sh
+sudo passwd root
+```
+
+Далее после ввода пароля текущего пользователя задаем пароль для **root**:
+
+```sh
+Password:
+Changing password for root
+Enter the new password (minimum of 5 characters)
+Please use a combination of upper and lower case letters and numbers.
+New password:
+Re-enter new password:
+passwd: password changed.
+```
+
+## Активация входа по SSH в качестве пользователя root
+
+- Подключитесь к контроллеру и войдите в систему **admin** - **обратитесь к администратору**
+
+- Откройте файл */etc/ssh/sshd_config* в подходящем редакторе.
+
+- В разделе #Authentication: раскомментируйте закомментированную запись. #PermitRootLogin yes.
+
+- Перезапустите службу SSH с помощью  *sudo /etc/init.d/sshd restart*.
+
+## Деактивация входа по SSH в качестве пользователя root
+
+- Подключитесь к контроллеру и войдите в систему **admin** - **обратитесь к администратору**
+
+- Откройте файл */etc/ssh/sshd_config* в подходящем редакторе.
+
+- В разделе #Authentication: закомментируйте раскомментированную запись. PermitRootLogin yes.
+
+- Перезапустите службу SSH с помощью *sudo /etc/init.d/sshd restart*.
+
+## Устранение ошибки отсутствия библиотеки libncurses
+
+При запуске некоторых приложений возникает ошибка загрузки динамической библиотеки libncurses.so.5, так как в системе отсутствует библиотека с таким именем. При этом установлена совместимая версия библиотеки libncursesw.so.5.9, но с другим именем файла.
+
+Для решения данной проблемы используется команда 
+```sh
+ln -s /lib/libncursesw.so.5.9 /lib/libncurses.so.5
+```
+которая создаёт символическую ссылку. В результате обращения приложений к libncurses.so.5 перенаправляются на существующую библиотеку libncursesw.so.5.9, что обеспечивает корректный запуск программ без установки дополнительных компонентов.
+
+
+## Пропрос портов с узлового устройства
+
+Для обеспечения доступа к сервисам контроллера, находящегося во внутренней сети, из внешней сети может потребоваться проброс портов (port forwarding) на шлюзе. Это актуально, например, при необходимости удалённого доступа к административной панели, подключения по протоколам SSH, Modbus TCP, OPC UA или иным промышленным и сервисным протоколам.
+Вначале на шлюзе под правами sudo необходимо найти файл /etc/sysctl.conf и раскомментировать строку, разрешающую пересылку пакетов между сетевыми интерфейсами:
+
+```sh
+net.ipv4.ip_forward=1
+```
+
+Чтобы изменение вступило в силу без перезагрузки, выполните:
+
+```sh
+sysctl -p
+```
+
+или перезапустите контроллер.
+
+Затем добавьте правила проброса портов с помощью **iptables**:
+
+```sh
+iptables -t nat -A PREROUTING -p tcp --dport <EXTERNAL_PORT> -d <EXTERNAL_IP> -j DNAT --to-destination <INTERNAL_IP>:<INTERNAL_PORT>
+iptables -t nat -A POSTROUTING -p tcp -d <INTERNAL_IP> --dport <INTERNAL_PORT> -j MASQUERADE
+```
+
+<EXTERNAL_IP> — внешний IP-адрес шлюза, на который поступает входящий запрос;
+<EXTERNAL_PORT> — внешний порт, на котором ожидается соединение;
+<INTERNAL_IP> — IP-адрес целевого контроллера во внутренней сети;
+<INTERNAL_PORT> — порт целевого сервиса на контроллере.
+
+## Чтение логов
+
+Для чтения сообщений от управляющей программы подключаемся по ssh (используя **Kitty**). Чтение логов доступно для пользователя **root**. Для переключения пользователя выполняем следующую команду:
+
+```sh
+su
+```
+
+далее вводим пароль. После успешного переключения отображется соответствующее приглашение командной строки:
+
+```sh
+root@axcf2152:/opt/plcnext/#
+```
+
+Для чтения аварийных логов используем следующую команду:
+
+```sh
+tail -F /var/log/error | grep ptusa
+```
+
+Для чтения всех остальных логов используем следующую команду:
+
+```sh
+tail -F /var/log/messages | grep ptusa
+```
+
+## Скрипт автозагрузки
+
+Для автозагрузки надо переключится под пользователя **root**:
+
+```sh
+**su**
+```
+
+Вводим команду:
+
+```sh
+**EDITOR=nano crontab -e**
+```
+
+Затем прописываем скрипт для автозагрузки:
+
+```sh
+SHELL = /bin/bash
+PATH = /sbin:/bin:/usr/sbin:/usr/bin
+HOME = /
+#run-parts
+@reboot sleep 20 && sudo ifconfig eth0 xxx.xxx.xxx.xxx && sudo ifconfig eth0 yyy.yyy.yyy.yyy
+```
+
+где:
+
+*xxx.xxx.xxx.xxx* - IP-адрес "пустой", который не используется.  
+*yyy.yyy.yyy.yyy* - IP-адрес контроллера.  
+
+## Запуск проекта
+
+Перед запуском проекта подключаемся к контроллеру по **ssh** (используя **Kitty**) и запускаем отображение логов:
+
+```sh
+tail -F /var/log/messages /var/log/error | awk '
+  /\/var\/log\/messages/ {print "\033[32m" $0 "\033[39m"; current_color="\033[32m"; next}
+  /\/var\/log\/error/ {print "\033[31m" $0 "\033[39m"; current_color="\033[31m"; next}
+  /WARN/ && /ptusa/ {print "\033[33m" $0 "\033[39m"; next}
+  /DEBUG/ && /ptusa/ {print "\033[37m" $0 "\033[39m"; next}
+  /ptusa/ {print current_color $0 "\033[39m"}
+  '
+```
+
+Также можно отображать логи вторым способом — открыв два отдельных окна **PuTTY**. В первом окне выполняем команду:
+
+```sh
+tail -F /var/log/messages
+```
+
+а во втором окне — команду:
+
+```sh
+tail -F /var/log/error
+```
+
+Такой способ удобен тем, что информационные и аварийные сообщения отображаются раздельно, каждое в своём окне, без необходимости настройки скрипта раскраски вывода.
+
+Нажимаем кнопку **Записать и начать выполнение**:
+
+![запуск](images/write_and_start_project.png)
+<p align="center"> Рисунок 16 - Запуск проекта</p>
+
+При успешном запуске в окне просмотра логов не должно быть аварийных сообщений (только информационные - версии управляющей программы, скриптов и т.п.):
+
+
+![запуск](images/logs.png)
+<p align="center"> Рисунок 17 - Просмотр сообщений </p>
+
+В данном случае есть ошибки: нет связи с сервером и присутствует ошибка записи аналоговых данных (возможно, некорректно описаны исполнительные механизмы). Необходимо поправить описание программы (скрипты из **EPLANer**-а), записать новое описание и, используя новое окно консоли **Kitty**, перезапустить проект. В открытом ранее окне консоли **Kitty** отобразятся новые сообщения соответственно ходу перезагрузки проекта.
+## Управление ходом выполнения проекта
+
+Для перезапуска необходимо выполнить следующую команду в консоли:
+
+```sh
+sudo /etc/init.d/plcnext restart
+```
+
+Для остановки и запуска проекта необходимо выполнить следующие команду в консоли:
+
+```sh
+sudo /etc/init.d/plcnext stop
+sudo /etc/init.d/plcnext start
+```
+
+## Настройка устройств сопряжения с шиной *AXL F BK ETH*
+
+### Задание IP-адреса
+
+Необходимо ознакомиться с протоколом [BootP](https://ru.wikipedia.org/wiki/Bootstrap_Protocol).
+
+Скачать с сайта Phoenix Contact утилиту [BootP IP addressing tool](https://www.phoenixcontact.com/online/portal/us/pxc/product_detail_page/!ut/p/z1/5Vddc6IwFP0r7oOPmPCNj0DdVYrWVtwKL5kAwc0uX4VoP359g2V3i7PV2en4BJMZEsi5955zOU4EAdiAIMd7usWMFjlO-doPNORZ3mSylDTx5la14OxKtSeucidOFxL4DgIQ1CQlESOxjRnZFtUz8E3XbV4wHAJfbGZlFP0C_lKQREGUmwcpDSvcbN3VJD_soDHwJc0wFHXcrItkadvXHQyjLCXAt3b1ICp2ZUqqgTAwN-7g68C6Hky8KV_-jnB_snKTF3Wa2BsefnCZ8Bze53gdGdK1Pf2miHNj4krwdj73PMtRrlxPAqt_qvBXsYpEhO5JxSM16lRFvIvYFWGYpvWMkWzWlevDHhzrWsZJVsSkDVvUtGl1Jwlfe-SJtc-OG8fxKc63O7xtYpyhKfaDptwLmjLsB81-eFPuhzflfnjT6Yc3nX540-nJR9uPnyBL4TR9G_ja9sd0tgUOCGiYjR6jbARH5VM0ajOi-MALlU1QfvKmPx8eAhMEUZGzppJNI88QPpJwCDNM-bQF1kOY0podgHxuF1lZ5CRnNUqKCi1dG-E8RrMbVD_XXLMatUSGUB7HsaJiKESiQgRFlaAQEknnMy3WtURMdB3zo3Bw8rRriu2GE6flFcnReoWWG3u9OiPXWAH3e0oewTovqoz_CVm9daDpYDIOeb0GFBKVM1BEVRRwPFYEAommxpDoiT4GU3gug_bJDGfCqxcNv7xsePWy4qj6RcO7n63eOfmpu8pnjBl1jVmm0cGYtPhjzPK_jFlmmSG3Q1hvXjwSvrwfybv3bwMtFuq-MwTcxZDQgPIRTC33R7ALphKCULsz5hNZ8Z39i7UQurfAN7-8AlmIudU!/p0/IZ7_82KCHG41M8EL20QMMTTBJ4DLJ0=CZ6_TBTEEP261OQ5B0ID5CEL4R1HN2=LA0=EdownloadId!4009557=action!downloadFile==/#Z7_82KCHG41M8EL20QMMTTBJ4DLJ0) для настройки. После запуска данной утилиты открывается главное окно:
+
+![запуск](images/IP_assign_main.png)
+<p align="center"> Рисунок 18 - Утилита IP Assignment</p>
+
+Рекомендуется установить галочку *Show only Phoenix Contact devices*.
+
+Далее в списке обнаруженных устройств (посылающих запрос BootP) необходимо выбрать требуемое (MAC адрес устройства должен соответствовать MAC адресу, который напечатан на корпусе настраиваемого узла BK ETH). Через двойной клик по необходимому устройству переходим к окну настройки:
+
+![настройка](images/IP_assign_set.png)
+<p align="center"> Рисунок 19 - Настройка сетевых параметров</p>
+
+Задаем требуемые настройки и записываем их в устройство.
+
+### Настройка IO-Link модуля IOL 8
+
+Для настройка данного модуля необходимо вместо устройства сопряжения с шиной *AXL F BK ETH* подключить контроллер *AXC F 2152* и использовать для настройки *PLCnext Engineer*.
+
+Базовый проект для настройки хранится в [p:/PTUSA projects/projects/default/PLCnext configure IOL 8/ptusa_IOL8.pcwef](file:///p:/PTUSA%20projects/projects/default/PLCnext%20configure%20IOL%208/ptusa_IOL8.pcwef). По умолчанию в нем задан IP-адрес контроллера *10.0.16.55* (необходимо менять если используется контроллер с другим IP-адресом) и следующая конфигурация шины *Axioline F*:
+
+![типовая конфигурация шины *Axioline F*](images/CIP_default_AXL_F_bus.jpg)
+<p align="center"> Рисунок 20 - Типовая конфигурация шины <i>Axioline F</i></p>
+
+Открываем данный проект, переходим на вкладку *Axioline F*:
+
+![настройка IOL8](images/PLCnext_AXL_F_IOL8_props.png)
+<p align="center"> Рисунок 21 - Настройка IOL8</p>
+
+При необходимости меняем конфигурацию шины *Axioline F* так, чтобы она соответствовала реальной.
+
+По умолчанию заданы следующие настройки для IO-Link портов:
+
+**#1** - IO-Link, устройство пневмоостров **Festo VTUG8** (поле *PD OUT lengths bits* - значение *16*);  
+**#2** - IO-Link, устройство предельный уровень **IFM LMT100** (поле *PD IN lengths bits* - значение *16*);  
+**#3** - IO-Link, устройство предельный уровень **IFM LMT100** (поле *PD IN lengths bits* - значение *16*);  
+**#4** - IO-Link, устройство предельный уровень **IFM LMT100** (поле *PD IN lengths bits* - значение *16*);  
+**#5** - IO-Link, устройство датчик давления **IFM PI2715** (поле *PD IN lengths bits* - значение *16*).
+
+Если необходимо подключить другие устройства, то нужно задавать для соответствующего порта настройки полей *PD IN lengths bits* и *PD OUT lengths bits*. Их можно узнать в документации на устройство от производителя (для **IFM PI2715**, например, это находится [здесь](https://www.ifm.com/download/files/_ifm-0002D8_V235-20170517-IODD101-en/$file/_ifm-0002D8_V235-20170517-IODD101-en.pdf)).
+
+После конфигурирования сохраняем проект и записываем его в контроллер (кнопка **"Write project to controller and start execution. (F5)"**):
+
+![запись настроек IOL8](images/PLCnext_AXL_F_IOL8_setting.png)
+<p align="center"> Рисунок 22 - Запись настроек шины <i>Axioline F</i></p>
+
+После успешной записи на модулях должны гореть зеленые индикаторы на активных портах *IO-Link* (**30-33**, **70-73**). При подключенных правильно устройствах они должны мигать - значит идет обмен с устройством:
+
+<p align="center">
+<img align="center" src="images/PLCnext_AXL_F_IOL8_ok.jpg" height="400">
+</p>
+<p align="center" height="400"> Рисунок 23 - Индикаторы <i>Axioline F</i></p>
+
+Далее отключаем контроллер и устанавливаем устройство сопряжения с шиной *AXL F BK ETH*.
+
+### Конфигурирования локальной шины *Axioline F*
+
+Подключаемся к устройству сопряжения с шиной *AXL F BK ETH* через web-интерфейс (используя web-браузер). После успешного подключения отображается стартовая страница:
+
+![подключение к AXL F BK ETH](images/AXL_F_BK_ETH_web_main.png)
+<p align="center"> Рисунок 24 - Успешное подключение к AXL F BK ETH </p>
+
+Переходим на вкладку *"Startup Behaviour"* и устанавливаем флажок *"Run in plug and play mode after next restart"*. В поле *Enter Password* вводим пароль *private*:
+
+![подключение к AXL F BK ETH](images/AXL_F_BK_ETH_web_pnp_mode.png)
+<p align="center"> Рисунок 25 - Успешное подключение к AXL F BK ETH </p>
+
+Далее нажимаем кнопку *"Apply and restart"*. Настройки запишутся в устройство, страница перезагрузиться. Снимаем флажок *"Run in plug and play mode after next restart"* и опять нажимаем кнопку *"Apply and restart"*. Устройство и web-страница перезагрузятся. Далее переходим на вкладку *"Modbus I/O Table"*, где должно быть отображено корректные модули шины *Axioline F*:
+
+![конфигурация шины  к Axioline F](images/AXL_F_BK_ETH_web_bus_config.png)
+<p align="center"> Рисунок 26 Конфигурация шины Axioline F</p>
